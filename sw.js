@@ -1,5 +1,5 @@
 // Dribbel-Matte service worker: works offline after the first visit.
-const CACHE = "joni-v0.3";
+const CACHE = "joni-v0.4";
 const CORE = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-180.png", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/favicon-32.png"];
 
 self.addEventListener("install", e => {

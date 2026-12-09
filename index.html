@@ -113,6 +113,7 @@ body.paused .clock,body.paused .huge{opacity:.35}
 .tag{display:inline-block;border-radius:999px;padding:2px 10px;font-size:14px;font-weight:700;background:#0b1422;color:var(--mut)}
 .msg{color:var(--mut);font-size:16px;margin:8px 0 0;min-height:1em}
 .hist{font-size:16px}.hist div{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #22344f}.hist div:last-child{border:0}
+.lf{display:grid;gap:10px;margin:10px 0}.lf input{background:#0b1422;border:0;border-radius:12px;padding:12px;font-size:18px;width:100%;max-width:340px;color:#fff;-webkit-user-select:text;user-select:text}
 .gate input{width:140px;font-size:40px;text-align:center;border-radius:16px;border:0;background:var(--card);padding:8px;color:#fff;-webkit-user-select:text;user-select:text}
 .ver{color:var(--mut);font-size:14px;text-align:center;margin-top:20px}
 .pick{display:grid;gap:14px;margin-top:10px}
@@ -170,7 +171,7 @@ window.addEventListener("error",function(e){try{var b=document.getElementById("e
 <script>
 (function(){
 "use strict";
-const APPV="0.3";
+const APPV="0.4";
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>(n<10?"0":"")+n;
@@ -255,21 +256,35 @@ const PROC={
 /* ---------- state (only on this device) ---------- */
 const KEY="joni-dribbel-v1";
 const uid=()=>"p"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
-function newProfile(name,mode){return{id:uid(),name:name,mode:mode,stars:0,log:[],best:{},times:{},mis:{},dur:mode==="pro"?PROC.defDur:KIDS.defDur}}
+/* stars always equal xs + sum of log stars. xs = stars older than bt (log trimmed) or from v0.2 data.
+   rs = time of "Fortschritt löschen", mt = time of last name/mode/time change (for the parents' sync) */
+function newProfile(name,mode){return{id:uid(),name:name,mode:mode,stars:0,log:[],best:{},times:{},mis:{},dur:mode==="pro"?PROC.defDur:KIDS.defDur,xs:0,bt:0,rs:0,mt:0}}
+function sumLog(l){let s=0;for(const x of l)s+=Number(x.stars)||0;return s}
+function trimLog(p){if(p.log.length<=500)return;const cut=p.log.length-500;p.xs=(p.xs||0)+sumLog(p.log.slice(0,cut));p.log=p.log.slice(cut);p.bt=p.log[0].ts||0}
+function normProfile(p,id){const o=Object.assign(newProfile("Spieler","kids"),p||{});o.id=id;
+  if(!Array.isArray(o.log))o.log=[];
+  for(const x of o.log)if(!x.ts)x.ts=Date.parse(x.date)||0;
+  ["best","times","mis"].forEach(k=>{if(!o[k]||typeof o[k]!=="object")o[k]={}});
+  if(!p||p.xs===undefined)o.xs=Math.max(0,(Number(o.stars)||0)-sumLog(o.log));
+  return o}
+/* profiles + deleted ids, as stored in the parents' account */
+function normData(d){const o={profiles:{},del:Object.assign({},(d&&d.del)||{})};
+  if(d&&d.profiles)for(const k in d.profiles)if(!o.del[k])o.profiles[k]=normProfile(d.profiles[k],k);
+  return o}
 const DEFSET=()=>({sound:true,voice:true,diag15:true});
-function fresh(){const p=newProfile("Joni","kids");const o={v:2,cur:p.id,profiles:{},set:DEFSET(),bk:0};o.profiles[p.id]=p;return o}
-/* accepts v0.2 data (one child) and v0.3 data (profiles) */
+function fresh(){const p=newProfile("Joni","kids");const o={v:3,cur:p.id,profiles:{},del:{},set:DEFSET(),bk:0};o.profiles[p.id]=p;return o}
+/* accepts v0.2 data (one child), v0.3 data (profiles) and v0.4 data (profiles + sync fields) */
 function migrate(d){if(!d||typeof d!=="object")return fresh();
-  if(d.profiles){const o={v:2,cur:d.cur,profiles:{},set:Object.assign(DEFSET(),d.set||{}),bk:d.bk||0};
-    for(const k in d.profiles){const p=Object.assign(newProfile("Spieler","kids"),d.profiles[k]);p.id=k;o.profiles[k]=p}
+  if(d.profiles){const n=normData(d),o={v:3,cur:d.cur,profiles:n.profiles,del:n.del,set:Object.assign(DEFSET(),d.set||{}),bk:d.bk||0};
     if(!o.profiles[o.cur])o.cur=Object.keys(o.profiles)[0];if(!o.cur)return fresh();return o}
-  const o=fresh(),p=o.profiles[o.cur],s=d.set||{};
-  p.stars=d.stars||0;p.log=d.log||[];p.best=d.best||{};p.mis=d.mis||{};if(s.dur)p.dur=s.dur;
+  const o=fresh(),s=d.set||{};
+  o.profiles[o.cur]=normProfile({name:"Joni",mode:"kids",stars:d.stars||0,log:d.log||[],best:d.best||{},mis:d.mis||{},dur:s.dur||KIDS.defDur},o.cur);
   ["sound","voice","diag15"].forEach(k=>{if(s[k]!==undefined)o.set[k]=s[k]});o.bk=d.bk||0;return o}
 let S=fresh();
 function load(){try{const t=localStorage.getItem(KEY);if(t)S=migrate(JSON.parse(t))}catch(e){}}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
-load();save();
+function saveRaw(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function save(){saveRaw();schedSync()}
+load();saveRaw();
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
 const PR=()=>S.profiles[S.cur];
 const PRO=()=>PR().mode==="pro";
@@ -414,6 +429,7 @@ function elternHtml(){const s=S.set,p=PR(),last=p.log.slice(-25).reverse();
   return `<div class="pa">${top()}<h1 style="font-size:32px">Elternbereich</h1>
   <h2>Spieler</h2>${players}<button class="btn pri" data-act="addp">+ Spieler hinzufügen</button>
   <p class="msg">Kids: kindlich, alles wird vorgelesen, Sterne und Sticker. Pro: anspruchsvoller und sportlich-cool, Technik-Drills (Pull-Push, Cruyff, Elastico …), Reaktion mit Fuß-Kommandos, Zeitrennen, XP und Ränge. Jeder Spieler hat seinen eigenen Fortschritt.</p>
+  ${syncHtml()}
   <h2>Allgemein</h2><div class="box">
    <div class="row"><span>Töne</span>${seg("set",[true,false],["An","Aus"],s.sound,' data-k="sound"')}</div>
    <div class="row"><span>Vorlesen</span>${seg("set",[true,false],["An","Aus"],s.voice,' data-k="voice"')}</div>
@@ -422,7 +438,7 @@ function elternHtml(){const s=S.set,p=PR(),last=p.log.slice(-25).reverse();
    <p class="msg">Auf dem Produktfoto ist die rechte Diagonale (1 – 5) vom Ball verdeckt. Bitte an der echten Matte prüfen; bei „Nein“ verschwinden Wege, die sie brauchen.</p>
   </div>
   <h2>Verlauf von ${esc(p.name)}</h2><div class="box hist">${last.length?last.map(x=>`<div><span>${esc(x.date.slice(8,10)+"."+x.date.slice(5,7)+".")} ${esc(x.name)}${x.foot?" · "+esc(x.foot):""}${x.count!=null?" · "+x.count+"×":""}${x.time?" · "+fmtT(x.time)+" s":""}</span><b>+${x.stars} ${p.mode==="pro"?"XP":"⭐"}</b></div>`).join(""):`<span class="mut">Noch keine Trainings.</span>`}</div>
-  <h2>Backup</h2><div class="box"><p style="margin-top:0">Alles ist nur auf diesem Gerät gespeichert. Ein Backup sichert alle Spieler mit Fortschritt und Verlauf als Datei (z. B. in „Dateien“ oder per Mail an dich).${S.bk?` Letztes Backup: ${new Date(S.bk).toLocaleDateString("de-DE")}.`:""}</p>
+  <h2>Backup</h2><div class="box"><p style="margin-top:0">${AU?"Alles ist auf diesem Gerät und im Elternkonto gespeichert.":"Alles ist nur auf diesem Gerät gespeichert."} Ein Backup sichert alle Spieler mit Fortschritt und Verlauf als Datei (z. B. in „Dateien“ oder per Mail an dich).${S.bk?` Letztes Backup: ${new Date(S.bk).toLocaleDateString("de-DE")}.`:""}</p>
    <div class="row" style="justify-content:flex-start"><button class="btn pri" data-act="backup">Backup speichern</button><label class="btn" style="display:inline-flex;align-items:center;cursor:pointer">Backup laden<input type="file" id="rsf" accept="application/json,.json" class="hide"></label></div><p class="msg" id="bkmsg"></p></div>
   <h2>Übungen</h2><div class="box"><p style="margin:0">Die Wege, Fuß-Aufgaben und Pro-Drills sind Vorschläge für Ballgewöhnung und Dribbling. Bitte vorher kurz vormachen oder ein Video der Technik zusammen anschauen; bei Unsicherheit mit dem Trainer abstimmen. Tipp: Turnschuhe oder barfuß auf der Matte, keine Stollen auf Parkett.</p></div>
   <h2>App</h2><div class="box"><div class="row" style="justify-content:flex-start"><button class="btn" data-act="update" id="upd">Nach Update suchen</button><button class="btn danger" data-act="reset">Fortschritt von ${esc(p.name)} löschen</button></div><p class="msg" id="appmsg"></p></div>
@@ -514,7 +530,7 @@ function finish(r){clearInterval(TIMER);if(P&&P.stopAnim)P.stopAnim();P.phase="w
   const m=mission(),d=ymd();if(!p.mis[d]&&m.t===r.t&&m.id===r.tid){p.mis[d]=true;gains.push([T("Mission geschafft","Daily Drill"),c.gain.mis])}
   const add=gains.reduce((a,g)=>a+g[1],0);p.stars+=add;
   const sec=Math.round((Date.now()-((P&&P.t0)||Date.now()))/1000);
-  p.log.push({ts:Date.now(),date:d,name:r.name,item:r.item,foot:PRO()?"":(r.foot||""),count:r.count==null?null:r.count,time:r.time==null?null:Math.round(r.time*10)/10,stars:add,sec:sec});if(p.log.length>500)p.log=p.log.slice(-500);save();
+  p.log.push({ts:Date.now(),date:d,name:r.name,item:r.item,foot:PRO()?"":(r.foot||""),count:r.count==null?null:r.count,time:r.time==null?null:Math.round(r.time*10)/10,stars:add,sec:sec});trimLog(p);save();
   const newSt=c.rewards.filter(s=>before<s.need&&p.stars>=s.need).pop(),newLv=c.lvls.find(L=>before<L.need&&p.stars>=L.need&&L.need>0);
   $("pstars").textContent=starTxt();$("pbar").style.width="100%";
   const u=c.unit==="⭐"?"⭐":"XP";
@@ -534,6 +550,100 @@ function finish(r){clearInterval(TIMER);if(P&&P.stopAnim)P.stopAnim();P.phase="w
 function confetti(){const cols=PRO()?["#c6ff3d","#3de0ff","#ffffff"]:["#ffd23f","#46d37a","#ff6fae","#5fd4e6","#ff9f43","#9b7bff"],n=PRO()?24:45;
   for(let i=0;i<n;i++){const c=document.createElement("i");c.className="cf";c.style.left=Math.random()*100+"vw";c.style.background=cols[i%cols.length];c.style.animationDuration=(1.8+Math.random()*1.8)+"s";c.style.animationDelay=(Math.random()*.6)+"s";document.body.appendChild(c);setTimeout(()=>c.remove(),4500)}}
 
+/* ---------- parents' account: optional sync with Firebase (Auth + Firestore REST, no SDK) ---------- */
+/* Only used after a parent signs in. Data: dribbel/{uid} -> {data: JSON of profiles + deleted ids}. */
+const FB={key:"AIzaSyDETur0Y_HDd8FVhk9eNweByLHeQYMUhaw",project:"lineup-a9724",col:"dribbel"};
+const AKEY="joni-dribbel-auth";
+let AU=null,SYNCING=false,SYNCAGAIN=false,SYNCT=0,SYNC_MSG="";
+try{AU=JSON.parse(localStorage.getItem(AKEY)||"null")}catch(e){AU=null}
+function saveAU(){try{if(AU)localStorage.setItem(AKEY,JSON.stringify(AU));else localStorage.removeItem(AKEY)}catch(e){}}
+const clone=o=>JSON.parse(JSON.stringify(o));
+const fmtDT=t=>{const d=new Date(t);return pad(d.getDate())+"."+pad(d.getMonth()+1)+". "+pad(d.getHours())+":"+pad(d.getMinutes())};
+/* merge one player from two devices: logs are joined, records keep the better value, a reset wins */
+function mergeProfile(a,b){const rs=Math.max(a.rs||0,b.rs||0),bt=Math.max(a.bt||0,b.bt||0),m=(a.mt||0)>=(b.mt||0)?a:b;
+  const o=newProfile(m.name,m.mode);o.id=a.id;o.dur=m.dur;o.mt=m.mt||0;o.rs=rs;o.bt=bt;
+  const ab=a.bt||0,bb=b.bt||0;o.xs=ab===bb?Math.max(a.xs||0,b.xs||0):(ab>bb?(a.xs||0):(b.xs||0));
+  const seen={};for(const x of a.log.concat(b.log))if((x.ts||0)>=bt)seen[x.ts+"|"+(x.item||x.name)]=x;
+  o.log=Object.keys(seen).map(k=>seen[k]).sort((x,y)=>x.ts-y.ts);
+  const ar=a.rs||0,br=b.rs||0,src=ar===br?[a,b]:[ar>br?a:b];
+  for(const s of src){for(const k in s.best)o.best[k]=Math.max(o.best[k]||0,s.best[k]||0);for(const k in s.times)if(s.times[k]>0&&(!o.times[k]||s.times[k]<o.times[k]))o.times[k]=s.times[k]}
+  for(const x of o.log){if(!x.item)continue;if(x.count>0)o.best[x.item]=Math.max(o.best[x.item]||0,x.count);if(x.time>0&&(!o.times[x.item]||x.time<o.times[x.item]))o.times[x.item]=x.time}
+  const rd=rs?ymd(new Date(rs)):"";for(const s of [a,b])for(const k in s.mis)if(s.mis[k]&&k>=rd)o.mis[k]=true;
+  trimLog(o);o.stars=o.xs+sumLog(o.log);return o}
+function mergeData(L,R){const del={},out={},ids={};
+  [L.del||{},R.del||{}].forEach(d=>{for(const k in d)del[k]=Math.max(del[k]||0,d[k]||0)});
+  for(const k in L.profiles)ids[k]=1;for(const k in R.profiles)ids[k]=1;
+  for(const k in ids){if(del[k])continue;const a=L.profiles[k],b=R.profiles[k];out[k]=a&&b?mergeProfile(a,b):clone(a||b)}
+  return{profiles:out,del:del}}
+/* first sign-in on a device: players with the same name become one; untouched empty players are dropped */
+function linkMap(L,R){const rk=Object.keys(R.profiles);if(!rk.length)return;const used={},np={};let cur=L.cur;
+  for(const k in L.profiles){const p=L.profiles[k];if(R.profiles[k]){np[k]=p;continue}
+    const nm=String(p.name).trim().toLowerCase(),hit=rk.find(r=>!used[r]&&!L.profiles[r]&&String(R.profiles[r].name).trim().toLowerCase()===nm);
+    if(hit){used[hit]=1;p.id=hit;np[hit]=p;if(cur===k)cur=hit;continue}
+    if(!p.stars&&!p.log.length)continue;
+    np[k]=p}
+  L.profiles=np;L.cur=cur}
+async function api(url,opt){const r=await fetch(url,opt);let j=null;try{j=await r.json()}catch(e){}return{ok:r.ok,status:r.status,j:j||{}}}
+const errCode=(r)=>(r.j&&r.j.error&&(r.j.error.message||r.j.error.status))||("HTTP "+r.status);
+function errText(c){c=String(c||"");
+  if(/INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND|INVALID_EMAIL|MISSING_PASSWORD/.test(c))return"E-Mail oder Passwort stimmt nicht.";
+  if(/TOO_MANY_ATTEMPTS/.test(c))return"Zu viele Versuche. Bitte später nochmal.";
+  if(/USER_DISABLED/.test(c))return"Dieses Konto ist gesperrt.";
+  if(/PERMISSION_DENIED|HTTP 403/.test(c))return"Kein Zugriff auf die Daten (Firestore-Regeln prüfen).";
+  if(/TOKEN_EXPIRED|USER_NOT_FOUND|INVALID_REFRESH|NOAUTH/.test(c))return"Bitte neu anmelden.";
+  if(/API.?KEY|API key/i.test(c))return"App-Schlüssel abgelehnt (Firebase-Einstellungen prüfen).";
+  if(/BADDATA/.test(c))return"Daten im Konto sind unlesbar. Es wurde nichts überschrieben.";
+  return"Keine Verbindung. Wird später abgeglichen."}
+const IT="https://identitytoolkit.googleapis.com/v1/accounts:";
+function setSy(t){SYNC_MSG=t;const m=$("symsg");if(m)m.textContent=t}
+async function token(){if(!AU)throw new Error("NOAUTH");if(AU.it&&Date.now()<AU.exp-120000)return AU.it;
+  const r=await api("https://securetoken.googleapis.com/v1/token?key="+FB.key,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"grant_type=refresh_token&refresh_token="+encodeURIComponent(AU.rt)});
+  if(!r.ok){const c=errCode(r);if(/TOKEN_EXPIRED|USER_DISABLED|USER_NOT_FOUND|INVALID_REFRESH_TOKEN/.test(c)){AU=null;saveAU()}throw new Error(c)}
+  AU.it=r.j.id_token;AU.rt=r.j.refresh_token||AU.rt;AU.exp=Date.now()+Number(r.j.expires_in||3600)*1000;saveAU();return AU.it}
+async function doLogin(){const em=(($("lem")||{}).value||"").trim(),pw=($("lpw")||{}).value||"";
+  if(!em||!pw){setSy("Bitte E-Mail und Passwort eingeben.");return}
+  setSy("Melde an…");
+  try{const r=await api(IT+"signInWithPassword?key="+FB.key,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:em,password:pw,returnSecureToken:true})});
+    if(!r.ok)throw new Error(errCode(r));
+    AU={email:r.j.email||em,uid:r.j.localId,rt:r.j.refreshToken,it:r.j.idToken,exp:Date.now()+Number(r.j.expiresIn||3600)*1000,linked:false,last:0};saveAU();
+    SYNC_MSG="Angemeldet.";render();await syncNow()}
+  catch(e){setSy(errText(e.message))}}
+async function doReset(){const em=(($("lem")||{}).value||"").trim();if(!em){setSy("Bitte zuerst die E-Mail eintragen.");return}
+  try{const r=await api(IT+"sendOobCode?key="+FB.key,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requestType:"PASSWORD_RESET",email:em})});
+    if(!r.ok&&!/EMAIL_NOT_FOUND/.test(errCode(r)))throw new Error(errCode(r));
+    setSy("Falls es ein Konto gibt, kommt gleich eine Mail zum Zurücksetzen.")}
+  catch(e){setSy(errText(e.message))}}
+function schedSync(){if(!AU)return;if(SYNCING){SYNCAGAIN=true;return}clearTimeout(SYNCT);SYNCT=setTimeout(syncNow,2500)}
+async function syncNow(){if(!AU)return;if(SYNCING){SYNCAGAIN=true;return}clearTimeout(SYNCT);
+  if(navigator.onLine===false){setSy("Offline. Wird später abgeglichen.");return}
+  SYNCING=true;setSy("Gleiche ab…");
+  try{for(let tries=0;tries<2;tries++){const tk=await token(),url="https://firestore.googleapis.com/v1/projects/"+FB.project+"/databases/(default)/documents/"+FB.col+"/"+AU.uid;
+      const g=await api(url,{headers:{Authorization:"Bearer "+tk},cache:"no-store"});let R={profiles:{},del:{}},ut=null;
+      if(g.ok){ut=g.j.updateTime;try{R=normData(JSON.parse(g.j.fields.data.stringValue))}catch(e){throw new Error("BADDATA")}}
+      else if(g.status!==404)throw new Error(errCode(g));
+      /* merge now (synchronously) so nothing played meanwhile gets lost */
+      const L=clone({cur:S.cur,profiles:S.profiles,del:S.del});if(!AU.linked)linkMap(L,R);
+      const M=mergeData(L,R);if(!Object.keys(M.profiles).length){const p=newProfile("Spieler","kids");M.profiles[p.id]=p}
+      S.profiles=M.profiles;S.del=M.del;S.cur=M.profiles[L.cur]?L.cur:(M.profiles[S.cur]?S.cur:Object.keys(M.profiles)[0]);saveRaw();
+      const body=JSON.stringify({fields:{data:{stringValue:JSON.stringify({v:3,profiles:M.profiles,del:M.del})},ts:{integerValue:String(Date.now())},app:{stringValue:"Dribbel-Matte "+APPV}}});
+      const w=await api(url+"?"+(ut?"currentDocument.updateTime="+encodeURIComponent(ut):"currentDocument.exists=false"),{method:"PATCH",headers:{Authorization:"Bearer "+tk,"Content-Type":"application/json"},body:body});
+      if(w.ok){AU.linked=true;AU.last=Date.now();saveAU();SYNC_MSG="Abgeglichen: "+fmtDT(AU.last)+".";afterSync();return}
+      const c=errCode(w);if(tries===0&&(w.status===409||/FAILED_PRECONDITION|ALREADY_EXISTS/.test(c)))continue;
+      throw new Error(c)}}
+  catch(e){setSy(errText(e&&e.message));if(!AU&&SCR==="eltern"&&!P)render()}
+  finally{SYNCING=false;if(SYNCAGAIN){SYNCAGAIN=false;schedSync()}}}
+/* refresh the screen after a sync, but never during play, on the gate, or while typing */
+function afterSync(){const a=document.activeElement;if(P||SCR==="gate"||(a&&a.tagName==="INPUT")){setSy(SYNC_MSG);return}render()}
+function syncHtml(){
+  if(!AU)return `<h2>Elternkonto</h2><div class="box"><p style="margin-top:0">Freiwillig: Mit einem Elternkonto werden alle Spieler zusätzlich online gespeichert und zwischen Geräten abgeglichen (z. B. iPad und Handy). Ohne Konto bleibt alles nur auf diesem Gerät. Ein Konto gibt es auf Anfrage.</p>
+   <form id="lform" class="lf"><input id="lem" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="E-Mail" aria-label="E-Mail"><input id="lpw" type="password" autocomplete="current-password" placeholder="Passwort" aria-label="Passwort"><button type="submit" class="hide"></button></form>
+   <div class="row" style="justify-content:flex-start"><button class="btn pri" data-act="login">Anmelden</button><button class="btn" data-act="pwreset">Passwort vergessen?</button></div><p class="msg" id="symsg">${esc(SYNC_MSG)}</p></div>`;
+  return `<h2>Elternkonto</h2><div class="box"><p style="margin-top:0">Angemeldet als <b>${esc(AU.email)}</b>. Alle Spieler werden mit dem Konto abgeglichen, sobald Internet da ist.</p>
+   <div class="row" style="justify-content:flex-start"><button class="btn pri" data-act="syncnow">Jetzt abgleichen</button><button class="btn" data-act="logout">Abmelden</button></div><p class="msg" id="symsg">${esc(SYNC_MSG||(AU.last?"Zuletzt abgeglichen: "+fmtDT(AU.last)+".":""))}</p></div>`}
+window.addEventListener("online",schedSync);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&AU&&Date.now()-(AU.last||0)>60000)schedSync()});
+if(AU)setTimeout(syncNow,1200);
+
 /* ---------- events ---------- */
 document.addEventListener("click",ev=>{const b=ev.target.closest("button");if(!b)return;const d=b.dataset;
   if(d.go){go(d.go);if(d.say)say(d.say);return}
@@ -542,9 +652,9 @@ document.addEventListener("click",ev=>{const b=ev.target.closest("button");if(!b
   if(d.who){S.cur=d.who;save();go("home");return}
   if(d.set!==undefined&&d.k){S.set[d.k]=d.set==="true";save();render();return}
   if(d.psel){S.cur=d.psel;save();render();return}
-  if(d.pmode&&d.p){const x=S.profiles[d.p];if(x&&x.mode!==d.pmode){x.mode=d.pmode;x.dur=(d.pmode==="pro"?PROC:KIDS).defDur;save();render()}return}
-  if(d.pdur&&d.p){const x=S.profiles[d.p];if(x){x.dur=Number(d.pdur);save();render()}return}
-  if(d.pdel){const x=S.profiles[d.pdel];if(x&&many()&&confirm(x.name+" mit allem Fortschritt löschen?")){delete S.profiles[d.pdel];if(S.cur===d.pdel)S.cur=Object.keys(S.profiles)[0];save();render()}return}
+  if(d.pmode&&d.p){const x=S.profiles[d.p];if(x&&x.mode!==d.pmode){x.mode=d.pmode;x.mt=Date.now();x.dur=(d.pmode==="pro"?PROC:KIDS).defDur;save();render()}return}
+  if(d.pdur&&d.p){const x=S.profiles[d.p];if(x){x.dur=Number(d.pdur);x.mt=Date.now();save();render()}return}
+  if(d.pdel){const x=S.profiles[d.pdel];if(x&&many()&&confirm(x.name+" mit allem Fortschritt löschen?")){delete S.profiles[d.pdel];S.del[d.pdel]=Date.now();if(S.cur===d.pdel)S.cur=Object.keys(S.profiles)[0];save();render()}return}
   if(d.say&&!d.act){ac();say(d.say);return}
   switch(d.act){
     case"mission":{const m=mission();if(m.t==="zahl")startZahl(m.id);else startWeg(m.id);break}
@@ -565,15 +675,19 @@ document.addEventListener("click",ev=>{const b=ev.target.closest("button");if(!b
     case"addp":{const n=Object.keys(S.profiles).length+1,x=newProfile("Spieler "+n,"pro");S.profiles[x.id]=x;save();render();const inp=document.querySelector(`[data-pname="${x.id}"]`);if(inp){inp.focus();inp.select()}break}
     case"testvoice":ac();say(T("Hallo "+PR().name+"! Bereit zum Dribbeln?","Bereit, "+PR().name+"? Vier!"));beep(880,.2);break;
     case"backup":saveBackup();break;
-    case"reset":{const p=PR();if(confirm("Wirklich den Fortschritt von "+p.name+" löschen (Punkte, Bestwerte, Verlauf)?")&&confirm("Sicher? Das kann man nicht rückgängig machen.")){Object.assign(p,{stars:0,log:[],best:{},times:{},mis:{}});save();render();const m=$("appmsg");if(m)m.textContent="Gelöscht."}break}
+    case"reset":{const p=PR();if(confirm("Wirklich den Fortschritt von "+p.name+" löschen (Punkte, Bestwerte, Verlauf)?")&&confirm("Sicher? Das kann man nicht rückgängig machen.")){const t=Date.now();Object.assign(p,{stars:0,log:[],best:{},times:{},mis:{},xs:0,rs:t,bt:t});save();render();const m=$("appmsg");if(m)m.textContent="Gelöscht."}break}
     case"update":checkUpdate(true);break;
+    case"login":doLogin();break;
+    case"pwreset":doReset();break;
+    case"syncnow":syncNow();break;
+    case"logout":if(confirm("Abmelden? Die Daten bleiben auf diesem Gerät, werden aber nicht mehr abgeglichen.")){AU=null;saveAU();SYNC_MSG="Abgemeldet.";render()}break;
   }});
 $("pquit").onclick=()=>{if(P&&P.phase==="run"&&!confirm(T("Training abbrechen?","Session abbrechen?")))return;closePlay()};
 function checkGate(){const v=Number(($("gin")||{}).value);if(v===GATE)go("eltern");else{const m=$("gmsg");if(m)m.textContent="Leider falsch."}}
-document.addEventListener("submit",e=>{if(e.target.id==="gform"){e.preventDefault();checkGate()}});
+document.addEventListener("submit",e=>{if(e.target.id==="gform"){e.preventDefault();checkGate()}if(e.target.id==="lform"){e.preventDefault();doLogin()}});
 document.addEventListener("change",e=>{
   if(e.target.id==="rsf"&&e.target.files[0]){restoreBackup(e.target.files[0]);e.target.value="";return}
-  const id=e.target.dataset&&e.target.dataset.pname;if(id&&S.profiles[id]){S.profiles[id].name=e.target.value.trim().slice(0,20)||"Spieler";save()}});
+  const id=e.target.dataset&&e.target.dataset.pname;if(id&&S.profiles[id]){S.profiles[id].name=e.target.value.trim().slice(0,20)||"Spieler";S.profiles[id].mt=Date.now();save()}});
 render();
 
 /* ---------- app updates (installed web app), as in Lineup ---------- */
@@ -583,7 +697,7 @@ async function checkUpdate(manual){const m=$("appmsg");
     else if(m)m.textContent="Neueste Version ist installiert."}
   catch(e){if(m)m.textContent="Keine Verbindung, später nochmal."}}
 if("serviceWorker" in navigator&&location.protocol==="https:"){navigator.serviceWorker.register("sw.js").catch(()=>{})}
-window.__joni={KIDS,PROC,pathOk,route,S:()=>S,PR:PR};
+window.__joni={KIDS,PROC,pathOk,route,S:()=>S,PR:PR,mergeData,normData,linkMap,migrate,syncNow};
 })();
 </script>
 </body>
