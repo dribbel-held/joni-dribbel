@@ -171,7 +171,7 @@ window.addEventListener("error",function(e){try{var b=document.getElementById("e
 <script>
 (function(){
 "use strict";
-const APPV="0.4";
+const APPV="0.5";
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>(n<10?"0":"")+n;
@@ -182,9 +182,10 @@ const fmtT=s=>s.toFixed(1).replace(".",",");
 /* ---------- the mat (6-point mat) ---------- */
 /* points: top row 3 4 5, bottom row 2 1 6 */
 const NODES={1:[160,176],2:[34,176],3:[34,34],4:[160,34],5:[286,34],6:[286,176]};
-const BASE_EDGES=[[3,4],[4,5],[2,1],[1,6],[3,2],[5,6],[4,1],[3,1]];
+const BASE_EDGES=[[3,4],[4,5],[2,1],[1,6],[3,2],[5,6],[4,1],[3,1],[1,5]];
 const WORD=["","Eins","Zwei","Drei","Vier","Fünf","Sechs"];
-function edges(){return S.set.diag15?BASE_EDGES.concat([[1,5]]):BASE_EDGES}
+/* both diagonals (3–1 and 1–5) are on the real mat (checked) */
+function edges(){return BASE_EDGES}
 function hasEdge(a,b){return edges().some(e=>(e[0]===a&&e[1]===b)||(e[0]===b&&e[1]===a))}
 function nbrs(n){const r=[];for(const e of edges()){if(e[0]===n)r.push(e[1]);if(e[1]===n)r.push(e[0])}return r}
 function pathOk(p){for(let i=1;i<p.length;i++)if(!hasEdge(p[i-1],p[i]))return false;return true}
@@ -434,8 +435,6 @@ function elternHtml(){const s=S.set,p=PR(),last=p.log.slice(-25).reverse();
    <div class="row"><span>Töne</span>${seg("set",[true,false],["An","Aus"],s.sound,' data-k="sound"')}</div>
    <div class="row"><span>Vorlesen</span>${seg("set",[true,false],["An","Aus"],s.voice,' data-k="voice"')}</div>
    <div class="row"><span></span><button class="btn" data-act="testvoice">🔊 Stimme testen</button></div>
-   <div class="row"><span>Diagonale 1 – 5 auf der Matte?</span>${seg("set",[true,false],["Ja","Nein"],s.diag15,' data-k="diag15"')}</div>
-   <p class="msg">Auf dem Produktfoto ist die rechte Diagonale (1 – 5) vom Ball verdeckt. Bitte an der echten Matte prüfen; bei „Nein“ verschwinden Wege, die sie brauchen.</p>
   </div>
   <h2>Verlauf von ${esc(p.name)}</h2><div class="box hist">${last.length?last.map(x=>`<div><span>${esc(x.date.slice(8,10)+"."+x.date.slice(5,7)+".")} ${esc(x.name)}${x.foot?" · "+esc(x.foot):""}${x.count!=null?" · "+x.count+"×":""}${x.time?" · "+fmtT(x.time)+" s":""}</span><b>+${x.stars} ${p.mode==="pro"?"XP":"⭐"}</b></div>`).join(""):`<span class="mut">Noch keine Trainings.</span>`}</div>
   <h2>Backup</h2><div class="box"><p style="margin-top:0">${AU?"Alles ist auf diesem Gerät und im Elternkonto gespeichert.":"Alles ist nur auf diesem Gerät gespeichert."} Ein Backup sichert alle Spieler mit Fortschritt und Verlauf als Datei (z. B. in „Dateien“ oder per Mail an dich).${S.bk?` Letztes Backup: ${new Date(S.bk).toLocaleDateString("de-DE")}.`:""}</p>
